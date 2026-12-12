@@ -10,7 +10,7 @@ import 'package:tflite_flutter/tflite_flutter.dart';
 import '../models/detection.dart';
 
 class DetectorService {
-  static const String _modelPath = 'assets/models/yolo10.tflite';
+  static const String _modelPath = 'assets/models/yolov10n.tflite';
   static const String _labelsPath = 'assets/models/labels.txt';
 
   Interpreter? _interpreter;

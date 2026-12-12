@@ -1,4 +1,4 @@
-﻿group = "io.flutter.plugins.camerax"
+group = "io.flutter.plugins.camerax"
 version = "1.0"
 
 plugins {
