@@ -1,9 +1,27 @@
+import java.io.File
+import java.util.Properties
+
 group = "io.flutter.plugins.camerax"
 version = "1.0"
 
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
+}
+
+// Find the Flutter engine version from your Flutter SDK (path is in android/local.properties)
+val localProps = Properties()
+File(rootProject.projectDir, "local.properties").inputStream().use { localProps.load(it) }
+val flutterSdkPath: String = localProps.getProperty("flutter.sdk")
+val engineHash: String? = listOf("bin/internal/engine.version", "bin/cache/engine.stamp")
+    .map { File(flutterSdkPath, it) }
+    .firstOrNull { it.exists() }
+    ?.readText()?.trim()
+
+repositories {
+    google()
+    mavenCentral()
+    maven { url = uri("https://storage.googleapis.com/download.flutter.io") }
 }
 
 kotlin {
@@ -33,6 +51,9 @@ android {
 }
 
 dependencies {
+    if (engineHash != null) {
+        compileOnly("io.flutter:flutter_embedding_debug:1.0.0-$engineHash")
+    }
     val cameraxVersion = "1.6.2"
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
