@@ -9,75 +9,100 @@ import 'package:tflite_flutter/tflite_flutter.dart';
 
 import '../models/detection.dart';
 
+/// Runs the YOLO TFLite model on camera frames.
+///
+/// Works with the layouts Ultralytics exports produce:
+///  * input  [1, 3, H, W] (channels first)  or  [1, H, W, 3] (channels last)
+///  * output [1, 4+classes, N]  or  [1, N, 4+classes]   (YOLOv8 / YOLO11 style)
+///  * output [1, N, 6]  = x1, y1, x2, y2, score, class   (NMS-free / end-to-end)
 class DetectorService {
   static const String _modelPath = 'assets/models/yolov10n.tflite';
   static const String _labelsPath = 'assets/models/labels.txt';
 
   Interpreter? _interpreter;
   List<String> labels = [];
+
+  /// Why the model could not be loaded (null when it loaded fine).
+  String? loadError;
+
+  bool _loadAttempted = false;
   int _inSize = 640;
+  bool _nchw = true;
+  Float32List _input = Float32List(0);
+  Uint8List _inputBytes = Uint8List(0);
+  Float32List _out = Float32List(0);
+  List<int> _outShape = const [];
 
   bool get hasModel => _interpreter != null;
 
   Future<void> load() async {
+    if (_loadAttempted) return; // load once, even if the screen re-initialises
+    _loadAttempted = true;
     try {
-      _interpreter = await Interpreter.fromAsset(
+      final interpreter = await Interpreter.fromAsset(
         _modelPath,
         options: InterpreterOptions()..threads = 4,
       );
+
+      // Strip a UTF-8 BOM (U+FEFF) if the file has one, so "person" matches.
       final raw = await rootBundle.loadString(_labelsPath);
       labels = raw
+          .replaceAll('\u{FEFF}', '')
           .split('\n')
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
           .toList();
-      final inT = _interpreter!.getInputTensor(0);
-      _inSize = inT.shape[1];
-      debugPrint('MODEL loaded. input=${inT.shape} ${inT.type} '
-          'output=${_interpreter!.getOutputTensor(0).shape} '
-          'labels=${labels.length} $labels');
-      if (inT.type != TensorType.float32) {
-        debugPrint('MODEL input is ${inT.type}, expected float32. '
-            'Re-export without int8 quantization.');
+
+      final inT = interpreter.getInputTensor(0);
+      final inShape = inT.shape;
+      if (inShape.length != 4) {
+        throw StateError('Unexpected model input shape $inShape');
       }
+      if (inT.type != TensorType.float32) {
+        throw StateError(
+            'Model input is ${inT.type}, expected float32. '
+                'Re-export the model without int8 quantization.');
+      }
+
+      _nchw = inShape[1] == 3 && inShape[3] != 3;
+      _inSize = _nchw ? inShape[2] : inShape[1];
+      _input = Float32List(_inSize * _inSize * 3);
+      _inputBytes = _input.buffer.asUint8List();
+      _outShape = interpreter.getOutputTensor(0).shape;
+      _out = Float32List(_outShape.fold<int>(1, (a, b) => a * b));
+
+      _interpreter = interpreter;
+      loadError = null;
+      debugPrint('MODEL loaded. input=$inShape ${inT.type} '
+          '(${_nchw ? "NCHW" : "NHWC"}) output=$_outShape '
+          'labels=${labels.length}');
     } catch (e) {
-      debugPrint('MODEL load failed (demo mode): $e');
+      loadError = '$e';
       _interpreter = null;
+      debugPrint('MODEL load failed (demo mode): $e');
     }
   }
 
-  void dispose() => _interpreter?.close();
+  void dispose() {
+    final i = _interpreter;
+    _interpreter = null;
+    i?.close();
+  }
 
-  /// Maps model labels to the app's classes. Returns null to ignore a label.
-  String? _mapLabel(String raw) {
+  /// Friendlier spoken names for a few COCO labels. Everything else is
+  /// announced under its own name.
+  String _mapLabel(String raw) {
     switch (raw) {
-    // Your own trained classes pass straight through
-      case 'door':
-      case 'stairs':
-      case 'person':
-      case 'chair':
-      case 'table':
-      case 'bench':
-      case 'vehicle':
-      case 'pole':
-      case 'bottle':
-      case 'bag':
-        return raw;
-    // COCO names -> app classes
-      case 'car':
-      case 'bus':
-      case 'truck':
-      case 'motorcycle':
-      case 'bicycle':
-        return 'vehicle';
       case 'dining table':
         return 'table';
-      case 'backpack':
-      case 'handbag':
-      case 'suitcase':
-        return 'bag';
+      case 'potted plant':
+        return 'plant';
+      case 'cell phone':
+        return 'phone';
+      case 'tv':
+        return 'television';
       default:
-        return null;
+        return raw;
     }
   }
 
@@ -86,123 +111,182 @@ class DetectorService {
       int sensorOrientation, {
         double minConf = 0.3,
       }) async {
-    if (_interpreter == null) return _demo();
+    final interpreter = _interpreter;
+    if (interpreter == null) return _demo();
 
-    final s = _inSize;
-    final input = _toInput(img, sensorOrientation, s);
-    final outShape = _interpreter!.getOutputTensor(0).shape; // [1, a, b]
-    final a = outShape[1], b = outShape[2];
-    final output = List.generate(
-        1, (_) => List.generate(a, (_) => List<double>.filled(b, 0.0)));
+    _fillInput(img, sensorOrientation);
 
-    _interpreter!.run(input.reshape([1, s, s, 3]), output);
+    // Raw bytes in, raw bytes out: much faster than nested Lists.
+    interpreter.runInference([_inputBytes]);
+    final bytes = interpreter.getOutputTensor(0).data;
+    final floats = _asFloats(bytes);
+    if (_out.length != floats.length) _out = Float32List(floats.length);
+    _out.setRange(0, floats.length, floats);
 
-    // ---- YOLOv10 / end-to-end export: [1, N, 6] = x1, y1, x2, y2, conf, cls ----
-    if (a > b && b == 6) {
-      double maxC = 0;
-      for (int i = 0; i < a; i++) {
-        maxC = max(maxC, max(output[0][i][2], output[0][i][3]));
-      }
-      final scale = maxC > 1.5 ? s.toDouble() : 1.0;
-      final res = <Detection>[];
-      for (int i = 0; i < a; i++) {
-        final r = output[0][i];
-        if (r[4] < minConf) continue;
-        final cls = r[5].toInt();
-        if (cls < 0 || cls >= labels.length) continue;
-        final name = _mapLabel(labels[cls]);
-        if (name == null) continue;
-        res.add(Detection(
-          name,
-          r[4],
-          Rect.fromLTRB(
-            (r[0] / scale).clamp(0.0, 1.0),
-            (r[1] / scale).clamp(0.0, 1.0),
-            (r[2] / scale).clamp(0.0, 1.0),
-            (r[3] / scale).clamp(0.0, 1.0),
-          ),
-        ));
-      }
-      return res;
+    return _decode(minConf);
+  }
+
+  Float32List _asFloats(Uint8List b) {
+    if (b.offsetInBytes % 4 == 0) {
+      return b.buffer.asFloat32List(b.offsetInBytes, b.lengthInBytes ~/ 4);
     }
+    return Uint8List.fromList(b).buffer.asFloat32List();
+  }
 
-    // ---- Standard export: [1, 4+nc, N] or [1, N, 4+nc] ----
+  // ---------------------------------------------------------------------
+  // Output decoding
+  // ---------------------------------------------------------------------
+  List<Detection> _decode(double minConf) {
+    final shape = _outShape;
+    if (shape.length < 3) return const [];
+    final a = shape[1], b = shape[2];
+
+    // End-to-end export: [1, N, 6]
+    if (a > b && b == 6) return _decodeEndToEnd(a, minConf);
+
+    // Standard export: [1, 4+nc, N] (channels first) or [1, N, 4+nc]
     final channelsFirst = a < b;
     final n = channelsFirst ? b : a;
     final ch = channelsFirst ? a : b;
     final nc = min(ch - 4, labels.length);
-    double v(int i, int c) => channelsFirst ? output[0][c][i] : output[0][i][c];
+    if (nc <= 0) return const [];
 
-    final raw = <List<double>>[];
-    double maxCoord = 0;
-    for (int i = 0; i < n; i++) {
-      double best = 0;
-      int cls = -1;
-      for (int c = 0; c < nc; c++) {
-        final sc = v(i, 4 + c);
+    final raw = <List<double>>[]; // cx, cy, w, h, score, class
+    var maxCoord = 0.0;
+    for (var i = 0; i < n; i++) {
+      var best = 0.0;
+      var cls = -1;
+      for (var c = 0; c < nc; c++) {
+        final sc = channelsFirst ? _out[(4 + c) * n + i] : _out[i * ch + 4 + c];
         if (sc > best) {
           best = sc;
           cls = c;
         }
       }
-      if (best < minConf || cls < 0) continue;
-      final cx = v(i, 0), cy = v(i, 1), w = v(i, 2), h = v(i, 3);
-      maxCoord = max(maxCoord, max(w, h));
+      if (cls < 0 || best < minConf) continue;
+
+      final cx = channelsFirst ? _out[i] : _out[i * ch];
+      final cy = channelsFirst ? _out[n + i] : _out[i * ch + 1];
+      final w = channelsFirst ? _out[2 * n + i] : _out[i * ch + 2];
+      final h = channelsFirst ? _out[3 * n + i] : _out[i * ch + 3];
+      maxCoord = max(maxCoord, max(max(cx, cy), max(w, h)));
       raw.add([cx, cy, w, h, best, cls.toDouble()]);
     }
+    if (raw.isEmpty) return const [];
 
-    final scale = maxCoord > 1.5 ? s.toDouble() : 1.0;
+    // Some exports give 0..1 coordinates, others pixels (0..inputSize).
+    final scale = maxCoord > 1.5 ? _inSize.toDouble() : 1.0;
     final dets = <Detection>[];
     for (final r in raw) {
-      final name = _mapLabel(labels[r[5].toInt()]);
-      if (name == null) continue;
-      final l = ((r[0] - r[2] / 2) / scale).clamp(0.0, 1.0);
-      final t = ((r[1] - r[3] / 2) / scale).clamp(0.0, 1.0);
-      final rr = ((r[0] + r[2] / 2) / scale).clamp(0.0, 1.0);
-      final bb = ((r[1] + r[3] / 2) / scale).clamp(0.0, 1.0);
-      dets.add(Detection(name, r[4], Rect.fromLTRB(l, t, rr, bb)));
+      final left = ((r[0] - r[2] / 2) / scale).clamp(0.0, 1.0).toDouble();
+      final top = ((r[1] - r[3] / 2) / scale).clamp(0.0, 1.0).toDouble();
+      final right = ((r[0] + r[2] / 2) / scale).clamp(0.0, 1.0).toDouble();
+      final bottom = ((r[1] + r[3] / 2) / scale).clamp(0.0, 1.0).toDouble();
+      dets.add(Detection(_mapLabel(labels[r[5].toInt()]), r[4],
+          Rect.fromLTRB(left, top, right, bottom)));
     }
-
     return _nms(dets);
   }
 
-  /// YUV420 -> RGB float input, rotated upright and resized (nearest).
-  Float32List _toInput(CameraImage img, int sensorOrientation, int s) {
-    final input = Float32List(s * s * 3);
-    final srcW = img.width, srcH = img.height;
-    final rotated = sensorOrientation == 90;
-    final rw = rotated ? srcH : srcW;
-    final rh = rotated ? srcW : srcH;
-
-    final yP = img.planes[0], uP = img.planes[1], vP = img.planes[2];
-    final yRow = yP.bytesPerRow;
-    final uvRow = uP.bytesPerRow;
-    final uvPix = uP.bytesPerPixel ?? 1;
-
-    int p = 0;
-    for (int oy = 0; oy < s; oy++) {
-      final ry = (oy * rh / s).floor();
-      for (int ox = 0; ox < s; ox++) {
-        final rx = (ox * rw / s).floor();
-        final sx = rotated ? ry : rx;
-        final sy = rotated ? srcH - 1 - rx : ry;
-
-        final yv = yP.bytes[sy * yRow + sx];
-        final ui = (sy >> 1) * uvRow + (sx >> 1) * uvPix;
-        final u = uP.bytes[ui] - 128;
-        final vv = vP.bytes[ui] - 128;
-
-        final r = (yv + 1.402 * vv).clamp(0.0, 255.0);
-        final g = (yv - 0.344136 * u - 0.714136 * vv).clamp(0.0, 255.0);
-        final bl = (yv + 1.772 * u).clamp(0.0, 255.0);
-        input[p++] = r / 255;
-        input[p++] = g / 255;
-        input[p++] = bl / 255;
-      }
+  List<Detection> _decodeEndToEnd(int n, double minConf) {
+    var maxCoord = 0.0;
+    for (var i = 0; i < n; i++) {
+      maxCoord = max(maxCoord, max(_out[i * 6 + 2], _out[i * 6 + 3]));
     }
-    return input;
+    final scale = maxCoord > 1.5 ? _inSize.toDouble() : 1.0;
+    final res = <Detection>[];
+    for (var i = 0; i < n; i++) {
+      final o = i * 6;
+      final score = _out[o + 4];
+      if (score < minConf) continue;
+      final cls = _out[o + 5].round();
+      if (cls < 0 || cls >= labels.length) continue;
+      res.add(Detection(
+        _mapLabel(labels[cls]),
+        score,
+        Rect.fromLTRB(
+          (_out[o] / scale).clamp(0.0, 1.0).toDouble(),
+          (_out[o + 1] / scale).clamp(0.0, 1.0).toDouble(),
+          (_out[o + 2] / scale).clamp(0.0, 1.0).toDouble(),
+          (_out[o + 3] / scale).clamp(0.0, 1.0).toDouble(),
+        ),
+      ));
+    }
+    return res;
   }
 
+  // ---------------------------------------------------------------------
+  // Camera frame -> model input
+  // ---------------------------------------------------------------------
+
+  /// YUV420 -> RGB (0..1), rotated upright and resized (nearest neighbour),
+  /// written in the layout the model expects.
+  void _fillInput(CameraImage img, int sensorOrientation) {
+    if (img.planes.length < 3) {
+      throw StateError('Unsupported camera format (${img.planes.length} planes).');
+    }
+    final s = _inSize;
+    final plane = s * s;
+    final srcW = img.width, srcH = img.height;
+
+    // Android frames arrive in sensor orientation (landscape). Rotate them
+    // upright so "left / right" matches what the user sees.
+    final landscape = srcW > srcH;
+    final rotate90 = landscape && sensorOrientation == 90;
+    final rotate270 = landscape && sensorOrientation == 270;
+    final rotated = rotate90 || rotate270;
+    final rw = rotated ? srcH : srcW; // upright width
+    final rh = rotated ? srcW : srcH; // upright height
+
+    final yP = img.planes[0], uP = img.planes[1], vP = img.planes[2];
+    final yBytes = yP.bytes, uBytes = uP.bytes, vBytes = vP.bytes;
+    final yRow = yP.bytesPerRow;
+    final uRow = uP.bytesPerRow, uPix = uP.bytesPerPixel ?? 1;
+    final vRow = vP.bytesPerRow, vPix = vP.bytesPerPixel ?? 1;
+
+    for (var oy = 0; oy < s; oy++) {
+      final ry = (oy * rh) ~/ s;
+      for (var ox = 0; ox < s; ox++) {
+        final rx = (ox * rw) ~/ s;
+
+        int sx, sy;
+        if (rotate90) {
+          sx = ry;
+          sy = srcH - 1 - rx;
+        } else if (rotate270) {
+          sx = srcW - 1 - ry;
+          sy = rx;
+        } else {
+          sx = rx;
+          sy = ry;
+        }
+
+        final yv = yBytes[sy * yRow + sx];
+        final u = uBytes[(sy >> 1) * uRow + (sx >> 1) * uPix] - 128;
+        final v = vBytes[(sy >> 1) * vRow + (sx >> 1) * vPix] - 128;
+
+        final r = (yv + 1.402 * v).clamp(0.0, 255.0) / 255;
+        final g = (yv - 0.344136 * u - 0.714136 * v).clamp(0.0, 255.0) / 255;
+        final bl = (yv + 1.772 * u).clamp(0.0, 255.0) / 255;
+
+        final p = oy * s + ox;
+        if (_nchw) {
+          _input[p] = r;
+          _input[plane + p] = g;
+          _input[2 * plane + p] = bl;
+        } else {
+          final q = p * 3;
+          _input[q] = r;
+          _input[q + 1] = g;
+          _input[q + 2] = bl;
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Non-maximum suppression
+  // ---------------------------------------------------------------------
   List<Detection> _nms(List<Detection> dets, {double iouThr = 0.45}) {
     dets.sort((a, b) => b.confidence.compareTo(a.confidence));
     final keep = <Detection>[];
@@ -215,6 +299,7 @@ class DetectorService {
         }
       }
       if (ok) keep.add(d);
+      if (keep.length >= 30) break;
     }
     return keep;
   }
@@ -227,7 +312,9 @@ class DetectorService {
     return union <= 0 ? 0 : inter / union;
   }
 
-  // ---- Demo mode (no model file) ----
+  // ---------------------------------------------------------------------
+  // Demo mode (only when the model could not be loaded)
+  // ---------------------------------------------------------------------
   List<Detection> _demo() {
     final t = (DateTime.now().millisecondsSinceEpoch ~/ 6000) % 3;
     switch (t) {

@@ -19,8 +19,7 @@ class AuthService {
   // Paste the WEB client ID (client_type 3) from google-services.json, e.g.
   // '526948066723-xxxxxxxxxxxx.apps.googleusercontent.com'
   static const String _serverClientId =
-      'PASTE_YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
-
+      '526948066723-c5i5v8hjr42er4s9njjbd6j3d3pkl63a.apps.googleusercontent.com';
   User? get currentUser => _auth.currentUser;
 
   Future<void> signInWithEmail(String email, String password) async {
@@ -57,6 +56,10 @@ class AuthService {
 
   /// Returns false if the user closed the Google chooser.
   Future<bool> signInWithGoogle() async {
+    if (_serverClientId.startsWith('PASTE_')) {
+      throw AuthException('Google sign-in is not set up yet. Paste the Web '
+          'client ID into auth_service.dart (see the setup steps).');
+    }
     try {
       if (!_googleReady) {
         await GoogleSignIn.instance.initialize(serverClientId: _serverClientId);

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 enum VoiceIntent {
@@ -11,8 +12,26 @@ enum VoiceIntent {
   history,
   settings,
   detect,
+  capture,
+  profile,
   back,
   unknown,
+}
+
+/// What came back from one listening attempt.
+class VoiceResult {
+  /// Recognised words, or null if nothing was heard.
+  final String? text;
+
+  /// A short, speakable explanation when listening was not possible.
+  final String? error;
+
+  /// Raw recogniser error code (shown on screen to help debugging).
+  final String? code;
+
+  const VoiceResult({this.text, this.error, this.code});
+
+  bool get heard => text != null && text!.trim().isNotEmpty;
 }
 
 class VoiceCommandService {
@@ -21,49 +40,221 @@ class VoiceCommandService {
 
   final SpeechToText _stt = SpeechToText();
   bool _ready = false;
+  String? _lastErrorCode;
+  String? _localeId;
 
-  Future<String?> listenOnce(
-      {Duration timeout = const Duration(seconds: 7)}) async {
-    if (!_ready) _ready = await _stt.initialize();
-    if (!_ready) return null;
+  void Function(String status)? _onStatus;
+  void Function(String error)? _onError;
 
-    final c = Completer<String?>();
-    await _stt.listen(
-      onResult: (r) {
-        if (r.finalResult && !c.isCompleted) c.complete(r.recognizedWords);
-      },
-      listenFor: timeout,
-      pauseFor: const Duration(seconds: 3),
-    );
-    Future.delayed(timeout + const Duration(seconds: 1), () {
-      if (!c.isCompleted) {
-        _stt.stop();
-        c.complete(null);
-      }
-    });
-    return c.future;
+  Future<bool> _ensureReady() async {
+    if (_ready) return true;
+    try {
+      _ready = await _stt.initialize(
+        onStatus: (s) {
+          debugPrint('STT status: $s');
+          _onStatus?.call(s);
+        },
+        onError: (e) {
+          debugPrint('STT error: ${e.errorMsg}');
+          _lastErrorCode = e.errorMsg;
+          _onError?.call(e.errorMsg);
+        },
+      );
+    } catch (e) {
+      debugPrint('STT init failed: $e');
+      _ready = false;
+    }
+    if (_ready && _localeId == null) await _pickLocale();
+    return _ready;
   }
+
+  /// Commands are English, so prefer an English recogniser if the phone has one.
+  Future<void> _pickLocale() async {
+    try {
+      final locales = await _stt.locales();
+      String? pick;
+      for (final want in ['en_US', 'en-US', 'en_GB', 'en-GB', 'en_IN', 'en-IN']) {
+        for (final l in locales) {
+          if (l.localeId == want) pick = l.localeId;
+        }
+        if (pick != null) break;
+      }
+      pick ??= locales
+          .map((l) => l.localeId)
+          .cast<String?>()
+          .firstWhere((id) => id!.toLowerCase().startsWith('en'),
+          orElse: () => null);
+      _localeId = pick;
+      debugPrint('STT locale: $_localeId');
+    } catch (e) {
+      debugPrint('STT locales failed: $e');
+    }
+  }
+
+  Future<String> _notReadyMessage() async {
+    var hasPerm = true;
+    try {
+      hasPerm = await _stt.hasPermission;
+    } catch (_) {}
+    if (!hasPerm) {
+      return 'Microphone permission is off. Please allow the microphone '
+          'for AccessVision in your phone settings.';
+    }
+    return 'Speech recognition is not available on this phone. '
+        'Please install or enable Speech Services by Google.';
+  }
+
+  static const _retryable = {
+    'error_busy',
+    'error_recognizer_busy',
+    'error_client',
+    'error_unknown',
+  };
+
+  /// Listen for one spoken command. Always completes; never throws.
+  /// Retries once by itself when the recogniser was only temporarily busy.
+  Future<VoiceResult> listenOnce(
+      {Duration timeout = const Duration(seconds: 8)}) async {
+    if (!await _ensureReady()) {
+      return VoiceResult(error: await _notReadyMessage());
+    }
+    var r = await _attempt(timeout);
+    if (r.error != null && _retryable.contains(r.code)) {
+      debugPrint('STT retry after ${r.code}');
+      await cancel();
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      r = await _attempt(timeout);
+    }
+    return r;
+  }
+
+  Future<VoiceResult> _attempt(Duration timeout) async {
+    try {
+      if (_stt.isListening) await _stt.cancel();
+    } catch (_) {}
+    // Let the speaker release the audio before the microphone opens.
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+
+    final completer = Completer<VoiceResult>();
+    var words = '';
+    var started = false; // true once THIS session reported "listening"
+    Timer? guard;
+
+    void finish(VoiceResult r) {
+      if (completer.isCompleted) return;
+      guard?.cancel();
+      _onStatus = null;
+      _onError = null;
+      completer.complete(r);
+    }
+
+    VoiceResult heardOrNothing() =>
+        words.trim().isEmpty ? const VoiceResult() : VoiceResult(text: words);
+
+    _onStatus = (status) {
+      if (status == 'listening') started = true;
+      // Ignore "done" left over from a previous session. Some phones report
+      // "done" slightly before the final result arrives, so wait a moment.
+      if (started && (status == 'done' || status == 'notListening')) {
+        Future.delayed(const Duration(milliseconds: 500),
+                () => finish(heardOrNothing()));
+      }
+    };
+    _onError = (code) {
+      if (words.trim().isNotEmpty) {
+        finish(heardOrNothing());
+      } else if (code == 'error_no_match' ||
+          code == 'error_speech_timeout' ||
+          code == 'error_no_speech') {
+        finish(const VoiceResult());
+      } else if (code == 'error_permission' ||
+          code == 'error_insufficient_permissions') {
+        finish(VoiceResult(
+            code: code,
+            error: 'Microphone permission is off. Please allow the '
+                'microphone in your phone settings.'));
+      } else if (code == 'error_network' ||
+          code == 'error_network_timeout' ||
+          code == 'error_server') {
+        finish(VoiceResult(
+            code: code,
+            error: 'Speech recognition could not reach Google. Check your '
+                'internet connection and try again.'));
+      } else if (code == 'error_language_not_supported' ||
+          code == 'error_language_unavailable') {
+        finish(VoiceResult(
+            code: code,
+            error: 'English speech recognition is not installed on this '
+                'phone. Download it in Speech Services by Google settings.'));
+      } else {
+        finish(VoiceResult(
+            code: code,
+            error: 'Speech recognition had a problem. Please try again.'));
+      }
+    };
+
+    guard = Timer(timeout + const Duration(seconds: 2), () {
+      _stt.stop();
+      finish(heardOrNothing());
+    });
+
+    try {
+      _lastErrorCode = null;
+      await _stt.listen(
+        onResult: (r) {
+          words = r.recognizedWords;
+          if (r.finalResult) finish(heardOrNothing());
+        },
+        listenFor: timeout,
+        pauseFor: const Duration(seconds: 3),
+        localeId: _localeId,
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: true,
+        ),
+      );
+    } catch (e) {
+      debugPrint('STT listen failed: $e');
+      finish(const VoiceResult(
+          error: 'Could not start the microphone. Please try again.'));
+    }
+
+    return completer.future;
+  }
+
+  Future<void> cancel() async {
+    try {
+      await _stt.cancel();
+    } catch (_) {}
+  }
+
+  String? get lastErrorCode => _lastErrorCode;
 
   static VoiceIntent parse(String? text) {
     final t = (text ?? '').toLowerCase();
-    if (t.isEmpty) return VoiceIntent.unknown;
-    if (t.contains('repeat') || t.contains('again')) return VoiceIntent.repeat;
-    if (t.contains('describe') || t.contains('around') || t.contains('scene')) {
+    if (t.trim().isEmpty) return VoiceIntent.unknown;
+    bool has(List<String> words) => words.any(t.contains);
+
+    if (has(['repeat', 'again', 'say that'])) return VoiceIntent.repeat;
+    if (has(['capture', 'take a picture', 'take picture', 'photo', 'snap'])) {
+      return VoiceIntent.capture;
+    }
+    if (has(['pause', 'stop', 'quiet', 'silence'])) return VoiceIntent.pause;
+    if (has(['describe', 'around', 'surround', 'scene', 'what do you see',
+      'what is in front'])) {
       return VoiceIntent.describe;
     }
-    if (t.contains('read') || t.contains('text') || t.contains('sign')) {
+    if (has(['history', 'past', 'previous'])) return VoiceIntent.history;
+    if (has(['setting', 'option'])) return VoiceIntent.settings;
+    if (has(['profile', 'account', 'my name'])) return VoiceIntent.profile;
+    if (has(['read', 'text', 'sign', 'label', 'document'])) {
       return VoiceIntent.read;
     }
-    if (t.contains('pause') || t.contains('stop')) return VoiceIntent.pause;
-    if (t.contains('resume') || t.contains('continue') || t.contains('start')) {
-      return VoiceIntent.resume;
-    }
-    if (t.contains('history')) return VoiceIntent.history;
-    if (t.contains('setting')) return VoiceIntent.settings;
-    if (t.contains('detect') || t.contains('scan') || t.contains('camera')) {
+    if (has(['resume', 'continue', 'start', 'go on'])) return VoiceIntent.resume;
+    if (has(['detect', 'scan', 'camera', 'look', 'identify'])) {
       return VoiceIntent.detect;
     }
-    if (t.contains('back') || t.contains('home')) return VoiceIntent.back;
+    if (has(['back', 'home', 'exit', 'close'])) return VoiceIntent.back;
     return VoiceIntent.unknown;
   }
 }

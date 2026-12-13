@@ -4,160 +4,125 @@ import '../../core/services/history_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/tts_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../auth/auth_service.dart';
-import '../auth/login_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  Future<void> _signOut(BuildContext context) async {
-    await HistoryService.instance.clearLocal();
-    await AuthService.instance.signOut();
-    if (!context.mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-          (_) => false,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = SettingsService.instance;
-    final user = AuthService.instance.currentUser;
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: s,
-          builder: (context, _) => ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _card(children: [
-                Row(
-                  children: [
-                    const CircleAvatar(
-                      radius: 28,
-                      backgroundColor: AppColors.teal,
-                      child: Icon(Icons.person, color: Colors.white, size: 30),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(user?.displayName ?? 'Account',
-                              style: theme.textTheme.titleMedium),
-                          Text(user?.email ?? '',
-                              style: theme.textTheme.bodyMedium),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ]),
-              _header('Speech'),
-              _card(children: [
-                _slider(
-                  context,
-                  label: 'Speech speed',
-                  value: s.speechRate,
-                  min: 0.2,
-                  max: 1.0,
-                  display: '${(s.speechRate * 100).round()}%',
-                  onChanged: (v) {
-                    s.setSpeechRate(v);
-                    TtsService.instance.applySettings();
-                  },
-                ),
-                _slider(
-                  context,
-                  label: 'Volume',
-                  value: s.volume,
-                  min: 0.2,
-                  max: 1.0,
-                  display: '${(s.volume * 100).round()}%',
-                  onChanged: (v) {
-                    s.setVolume(v);
-                    TtsService.instance.applySettings();
-                  },
-                ),
-                const SizedBox(height: 6),
-                OutlinedButton.icon(
-                  onPressed: () => TtsService.instance.speak(
-                      'This is how AccessVision AI will sound.',
-                      remember: false),
-                  icon: const Icon(Icons.volume_up_outlined),
-                  label: const Text('Test voice'),
-                ),
-              ]),
-              _header('Detection'),
-              _card(children: [
-                _slider(
-                  context,
-                  label: 'Confidence threshold',
-                  value: s.confidence,
-                  min: 0.3,
-                  max: 0.9,
-                  display: '${(s.confidence * 100).round()}%',
-                  onChanged: s.setConfidence,
-                ),
-                Text(
-                  'Higher means fewer false alarms but more missed objects. '
-                      'Hazards use a slightly lower bar.',
-                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
-                ),
-              ]),
-              _header('Preferences'),
-              _card(children: [
-                _switch('Haptic alerts', 'Vibrate on hazard warnings',
-                    s.haptics, s.setHaptics),
-                const Divider(color: AppColors.border),
-                _switch('Voice commands', 'Use the microphone button',
-                    s.voiceCommands, s.setVoiceCommands),
-                const Divider(color: AppColors.border),
-                _switch('Save history', 'Keep summaries, text and alerts',
-                    s.saveHistory, s.setSaveHistory),
-              ]),
-              _header('Data'),
-              _card(children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await HistoryService.instance.clear();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('History cleared.')));
-                    }
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Clear history'),
-                ),
-              ]),
-              _header('About'),
-              _card(children: [
-                Text('AccessVision AI', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 6),
-                Text(
-                  'An assistive information tool. It does not replace a white '
-                      'cane, a guide dog or human assistance. A phone camera cannot '
-                      'guarantee obstacle detection or exact distance, so '
-                      'proximity wording is approximate. Text reading currently '
-                      'supports English print only. Images are processed on your '
-                      'device by default.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ]),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-                onPressed: () => _signOut(context),
-                icon: const Icon(Icons.logout),
-                label: const Text('Sign out'),
+    return SafeArea(
+      child: ListenableBuilder(
+        listenable: s,
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _header('Speech'),
+            _card(children: [
+              _slider(
+                context,
+                label: 'Speech speed',
+                value: s.speechRate,
+                min: 0.2,
+                max: 1.0,
+                display: '${(s.speechRate * 100).round()}%',
+                onChanged: (v) {
+                  s.setSpeechRate(v);
+                  TtsService.instance.applySettings();
+                },
               ),
-              const SizedBox(height: 12),
-            ],
-          ),
+              _slider(
+                context,
+                label: 'Volume',
+                value: s.volume,
+                min: 0.2,
+                max: 1.0,
+                display: '${(s.volume * 100).round()}%',
+                onChanged: (v) {
+                  s.setVolume(v);
+                  TtsService.instance.applySettings();
+                },
+              ),
+              const SizedBox(height: 6),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final tts = TtsService.instance;
+                  tts.error = null;
+                  await tts.init();
+                  await tts.applySettings();
+                  await tts.speak('This is how AccessVision AI will sound.',
+                      remember: false);
+                  await Future<void>.delayed(
+                      const Duration(milliseconds: 600));
+                  if (tts.error != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(tts.error!)));
+                  }
+                },
+                icon: const Icon(Icons.volume_up_outlined),
+                label: const Text('Test voice'),
+              ),
+            ]),
+            _header('Detection'),
+            _card(children: [
+              _slider(
+                context,
+                label: 'Confidence threshold',
+                value: s.confidence,
+                min: 0.3,
+                max: 0.9,
+                display: '${(s.confidence * 100).round()}%',
+                onChanged: s.setConfidence,
+              ),
+              Text(
+                'Higher means fewer false alarms but more missed objects. '
+                    'Hazards use a slightly lower bar.',
+                style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
+              ),
+            ]),
+            _header('Preferences'),
+            _card(children: [
+              _switch('Haptic alerts', 'Vibrate on hazard warnings',
+                  s.haptics, s.setHaptics),
+              const Divider(color: AppColors.border),
+              _switch('Voice commands', 'Use the microphone button',
+                  s.voiceCommands, s.setVoiceCommands),
+              const Divider(color: AppColors.border),
+              _switch('Save history', 'Keep summaries, text and alerts',
+                  s.saveHistory, s.setSaveHistory),
+            ]),
+            _header('Data'),
+            _card(children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await HistoryService.instance.clear();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('History cleared.')));
+                  }
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Clear history'),
+              ),
+            ]),
+            _header('About'),
+            _card(children: [
+              Text('AccessVision AI', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                'An assistive information tool. It does not replace a white '
+                    'cane, a guide dog or human assistance. A phone camera cannot '
+                    'guarantee obstacle detection or exact distance, so '
+                    'proximity wording is approximate. Text reading currently '
+                    'supports English print only. Images are processed on your '
+                    'device by default.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ]),
+            const SizedBox(height: 12),
+          ],
         ),
       ),
     );
@@ -181,8 +146,8 @@ class SettingsScreen extends StatelessWidget {
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: AppColors.border, width: 1.5),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.border),
     ),
     child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: children),

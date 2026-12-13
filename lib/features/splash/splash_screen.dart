@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/eye_logo.dart';
 import '../auth/login_screen.dart';
-import '../home/home_screen.dart';
+import '../shell/main_shell.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -202,7 +202,7 @@ class _SplashScreenState extends State<SplashScreen>
 
         pageBuilder: (_, __, ___) {
           return loggedIn
-              ? const HomeScreen()
+              ? const MainShell()
               : const LoginScreen();
         },
 
@@ -321,7 +321,7 @@ class _SplashScreenState extends State<SplashScreen>
 
                     // APP TITLE
                     _buildAnimatedText(
-                      'VigilDrive',
+                      'AccessVision',
                       _titleAnim,
                       38,
                       FontWeight.bold,

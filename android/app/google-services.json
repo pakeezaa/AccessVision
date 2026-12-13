@@ -12,7 +12,20 @@
           "package_name": "com.example.accessvision"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "526948066723-04c9uk94j4v0trfnrant83e3o23u0lrt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.accessvision",
+            "certificate_hash": "acfbeff935d9bcbcacec27e8a9ef967eab5793a5"
+          }
+        },
+        {
+          "client_id": "526948066723-c5i5v8hjr42er4s9njjbd6j3d3pkl63a.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCBlC4WJG6hZgwm3W4e8PfMHhEYLJqypFo"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "526948066723-c5i5v8hjr42er4s9njjbd6j3d3pkl63a.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "526948066723-66f19cgj4kp3jho7u4gkm1qkc45664e9.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.accessvision"
+              }
+            }
+          ]
         }
       }
     }

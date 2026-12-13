@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/eye_logo.dart';
-import '../home/home_screen.dart';
+import '../shell/main_shell.dart';
 import 'auth_service.dart';
 
 enum AuthMode { signIn, signUp }
@@ -114,7 +114,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (ok) {
         HapticFeedback.lightImpact();
         Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const HomeScreen()));
+            MaterialPageRoute(builder: (_) => const MainShell()));
         return;
       }
     } on AuthException catch (e) {
@@ -225,7 +225,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: AppColors.error.withOpacity(0.12),
+                            color: AppColors.error.withValues(alpha: 0.12),
                             border: Border.all(color: AppColors.error, width: 2),
                             borderRadius: BorderRadius.circular(12),
                           ),

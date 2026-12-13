@@ -11,7 +11,19 @@ class Detection {
 
   const Detection(this.label, this.confidence, this.box);
 
-  static const hazardLabels = {'stairs', 'pole', 'vehicle'};
+  /// Things worth a spoken warning (custom classes + COCO vehicles).
+  static const hazardLabels = {
+    'stairs',
+    'pole',
+    'vehicle',
+    'car',
+    'bus',
+    'truck',
+    'motorcycle',
+    'bicycle',
+    'train',
+    'fire hydrant',
+  };
 
   bool get isHazard => hazardLabels.contains(label);
 

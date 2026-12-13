@@ -49,130 +49,139 @@ class HistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final svc = HistoryService.instance;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('History'),
-        actions: [
-          IconButton(
-            tooltip: 'Clear history',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => _confirmClear(context),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: svc,
-          builder: (context, _) {
-            if (svc.items.isEmpty) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history,
-                          size: 72, color: AppColors.border),
-                      const SizedBox(height: 12),
-                      Text('No history yet',
-                          style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 6),
-                      Text('Scene summaries, text reads and hazard alerts '
-                          'will appear here.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium),
-                    ],
-                  ),
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('Your scans and alerts',
+                      style: Theme.of(context).textTheme.titleMedium),
                 ),
-              );
-            }
-            return ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: svc.items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (_, i) {
-                final item = svc.items[i];
-                final isAlert = item.type == 'alert';
-                return Dismissible(
-                  key: ValueKey(item.time.toIso8601String() + item.text),
-                  direction: DismissDirection.endToStart,
-                  background: Container(
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.only(right: 20),
-                    decoration: BoxDecoration(
-                        color: AppColors.error,
-                        borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.delete, color: Colors.white),
-                  ),
-                  onDismissed: (_) => svc.remove(item),
-                  child: Semantics(
-                    button: true,
-                    label:
-                    '${_title(item.type)}, ${_when(item.time)}. ${item.text}. Double tap to hear again.',
-                    child: ExcludeSemantics(
-                      child: Material(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => TtsService.instance.speak(item.text),
-                          child: Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
+                TextButton.icon(
+                  onPressed: () => _confirmClear(context),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Clear'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: svc,
+              builder: (context, _) {
+                if (svc.items.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.history,
+                              size: 72, color: AppColors.border),
+                          const SizedBox(height: 12),
+                          Text('No history yet',
+                              style: Theme.of(context).textTheme.titleMedium),
+                          const SizedBox(height: 6),
+                          Text('Scene summaries, text reads and hazard alerts '
+                              'will appear here.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyMedium),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: svc.items.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) {
+                    final item = svc.items[i];
+                    final isAlert = item.type == 'alert';
+                    return Dismissible(
+                      key: ValueKey(item.time.toIso8601String() + item.text),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        decoration: BoxDecoration(
+                            color: AppColors.error,
+                            borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.delete, color: Colors.white),
+                      ),
+                      onDismissed: (_) => svc.remove(item),
+                      child: Semantics(
+                        button: true,
+                        label:
+                        '${_title(item.type)}, ${_when(item.time)}. ${item.text}. Double tap to hear again.',
+                        child: ExcludeSemantics(
+                          child: Material(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            child: InkWell(
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                  color: isAlert
-                                      ? AppColors.error
-                                      : AppColors.border,
-                                  width: 1.5),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(_icon(item.type),
-                                    size: 30,
-                                    color: isAlert
-                                        ? AppColors.error
-                                        : AppColors.teal),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                    children: [
-                                      Text(_title(item.type),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium),
-                                      Text(_when(item.time),
-                                          style: const TextStyle(
-                                              fontSize: 14,
-                                              color: AppColors.textMuted)),
-                                      const SizedBox(height: 6),
-                                      Text(item.text,
-                                          maxLines: 3,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodyLarge
-                                              ?.copyWith(fontSize: 16)),
-                                    ],
-                                  ),
+                              onTap: () => TtsService.instance.speak(item.text),
+                              child: Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: isAlert
+                                          ? AppColors.error
+                                          : AppColors.border),
                                 ),
-                                const Icon(Icons.volume_up_outlined,
-                                    color: AppColors.textMuted),
-                              ],
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(_icon(item.type),
+                                        size: 30,
+                                        color: isAlert
+                                            ? AppColors.error
+                                            : AppColors.teal),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                        children: [
+                                          Text(_title(item.type),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleMedium),
+                                          Text(_when(item.time),
+                                              style: const TextStyle(
+                                                  fontSize: 14,
+                                                  color: AppColors.textMuted)),
+                                          const SizedBox(height: 6),
+                                          Text(item.text,
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodyLarge
+                                                  ?.copyWith(fontSize: 16)),
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(Icons.volume_up_outlined,
+                                        color: AppColors.textMuted),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 );
               },
-            );
-          },
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }

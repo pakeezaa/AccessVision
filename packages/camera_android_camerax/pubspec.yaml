@@ -25,18 +25,6 @@ dependencies:
   meta: ^1.7.0
   stream_transform: ^2.1.0
 
-dev_dependencies:
-  args: ^2.5.0
-  build_runner: ^2.2.0
-  cognitive_complexity: 0.2.1
-  flutter_test:
-    sdk: flutter
-  leak_tracker_flutter_testing: any
-  logging: ^1.2.0
-  mockito: ^5.4.4
-  path: ^1.8.0
-  pigeon: ^27.3.2
-  skills_lint: ^0.5.3
 
 topics:
   - camera

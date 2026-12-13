@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "526948066723",
+    "project_id": "access-vision-26",
+    "storage_bucket": "access-vision-26.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:526948066723:android:dd84587c13ca5a99ee6616",
+        "android_client_info": {
+          "package_name": "com.example.accessvision"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBlC4WJG6hZgwm3W4e8PfMHhEYLJqypFo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

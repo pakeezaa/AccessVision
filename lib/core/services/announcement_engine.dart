@@ -126,9 +126,14 @@ class AnnouncementEngine {
     switch (l) {
       case 'person':
         return 'people';
-      case 'bench':
-        return 'benches';
+      case 'knife':
+        return 'knives';
+      case 'sheep':
+        return 'sheep';
       default:
+        if (l.endsWith('s') || l.endsWith('x') || l.endsWith('ch') || l.endsWith('sh')) {
+          return '${l}es';
+        }
         return '${l}s';
     }
   }
