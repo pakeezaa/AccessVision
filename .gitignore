@@ -62,4 +62,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+<<<<<<< HEAD
 >>>>>>> f46139b362c8bf1dd7594a71ca8a88d7ac5d5bf1
+=======
+
+# Gradle build output
+android/build/
+android/.gradle/
+>>>>>>> 1e0368c (screen sep & mic)
