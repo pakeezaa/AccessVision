@@ -37,7 +37,6 @@ class _DetectScreenState extends State<DetectScreen>
   bool _busy = false;
   bool _paused = false;
   bool _disposed = false;
-  DateTime _lastRun = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _describeTimer;
   bool _describing = false; // continuous description is on
   int _descRun = 0;
@@ -168,10 +167,9 @@ class _DetectScreenState extends State<DetectScreen>
     }
     final cam = _cam;
     if (cam == null) return;
-    final now = DateTime.now();
-    if (now.difference(_lastRun).inMilliseconds < 250) return;
+    // No fixed delay: detection runs on a background isolate, so the next
+    // frame is taken the moment the previous one is finished (real time).
     _busy = true;
-    _lastRun = now;
     try {
       final dets = await _detector.detect(img, cam.description.sensorOrientation);
       if (!mounted || _paused) return;

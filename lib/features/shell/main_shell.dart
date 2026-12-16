@@ -45,6 +45,10 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    // Prepare the recogniser a few seconds later, so its permission dialog
+    // does not clash with the camera's on first start.
+    Future<void>.delayed(const Duration(seconds: 6),
+            () => VoiceCommandService.instance.warmUp());
     CloudService.instance.saveUserProfile();
     HistoryService.instance.syncFromCloud();
     if (!_welcomed) {
@@ -114,7 +118,13 @@ class _MainShellState extends State<MainShell> {
     await _tts.stop();
     HapticFeedback.mediumImpact();
 
-    final result = await VoiceCommandService.instance.listenOnce();
+    final result = await VoiceCommandService.instance.listenOnce(
+      onListening: () {
+        // A buzz means "the microphone is open, speak now".
+        HapticFeedback.vibrate();
+        if (mounted) _setStatus('Speak now...', autoClear: false);
+      },
+    );
     if (!mounted) return;
     _bus.listening.value = false;
 
@@ -125,7 +135,12 @@ class _MainShellState extends State<MainShell> {
       return;
     }
     if (!result.heard) {
-      const m = 'I did not hear anything. Press the microphone and try again.';
+      final m = result.soundHeard
+          ? 'I heard you but could not understand. Speak clearly, for example '
+          '"detect" or "read text", and try again.'
+          : 'The microphone is not picking up any sound. Check that it is '
+          'not muted or used by another app, hold the phone closer, and '
+          'try again.';
       _setStatus(m);
       _tts.speak(m);
       return;
